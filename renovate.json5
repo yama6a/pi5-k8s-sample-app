@@ -17,12 +17,5 @@
       matchUpdateTypes: ["major"],
       groupName: "testcontainers (major)",
     },
-    // Newer go-yit needs go.yaml.in/yaml/v4, which yaml-jsonpath, used by oapi-codegen, does not build
-    // against. Drop this once yaml-jsonpath ships a yaml/v4 build.
-    {
-      description: "hold go-yit at the yaml.v3 revision that yaml-jsonpath builds against",
-      matchPackageNames: ["github.com/dprotaso/go-yit"],
-      enabled: false,
-    },
   ],
 }
