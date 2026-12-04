@@ -31,14 +31,26 @@ instances and all three RabbitMQ exchange types. offgrid runs one image as three
 - **Spec-driven server.** [`oapi-codegen`](https://github.com/oapi-codegen/oapi-codegen) generates the chi
   server interface from [`api/openapi.yaml`](api/openapi.yaml). Run `make generate` after a spec change. Never
   edit `api/server.gen.go` by hand.
-- **Postgres** through `pgx` and the `database/sql` adapter.
-  [`rubenv/sql-migrate`](https://github.com/rubenv/sql-migrate) runs [`data/migrations`](data/migrations) at
-  startup.
+- **Postgres** through gokit `pgstore`, which wraps `pgx` and the `database/sql` adapter. At startup the manager
+  applies [`data/migrations`](data/migrations) under a Postgres advisory lock, so two replicas never migrate at
+  once. The lock holds one connection while the migration uses another, so the pool needs 2 or more.
 - **Two Redis instances.** The audit instance is a cache: a user's list expires an hour after its latest event.
   The sessions instance is persistent, so sessions survive a restart.
 - **No Redis password.** A CiliumNetworkPolicy in offgrid limits each instance to the manager.
+- **Probes and metrics.** The manager serves `/healthz`, `/readyz` and `/metrics` on its HTTP port through
+  gokit `httpserver`. `/metrics` holds the Go, process and build-info collectors.
+- **Logs.** JSON on stdout through gokit `zapx`, which redacts secret fields.
 
 ## Configuration
+
+Every setting is a flag and an env var. The env var of flag `-foo-bar` is `FOO_BAR`. A flag on the command line
+wins over its env var.
+
+All binaries, optional:
+
+| Env var | Default | Purpose |
+| --- | --- | --- |
+| `LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error`. Any other value fails startup |
 
 Manager only, all optional:
 
@@ -67,7 +79,8 @@ A consumer derives its queue name as `<WORKLOAD_NAME>.<exchange>`, the name the 
 make ci          # everything CI runs: tidy, generate, fmt, lint, vet, test, vuln
 make generate    # regenerate the server from the spec
 make build       # build bin/manager, bin/signup and bin/auditor
-make test        # run the tests. The Redis tests need a running Docker daemon
+make dist        # cross-compile the three binaries into dist/linux-<arch>/, the files the image copies
+make test        # run the tests
 make run         # run the manager locally
 make run-signup  # run the signup service locally
 make run-auditor # run the auditor service locally
@@ -78,12 +91,13 @@ make run-auditor # run the auditor service locally
 
 ## Tests
 
-- `internal/handler` clones a migrated Postgres from [pgsandbox](https://github.com/yama6a/pgsandbox). With
-  `PGSANDBOX_DSN` set, it uses that server, as in claudetainer. Without it, pgsandbox starts a
-  `pgsandbox-<major>` container, which stays up between runs. Remove it with `docker rm -f pgsandbox-<major>`.
-- `internal/audit` and `internal/session` start Redis through
-  [testcontainers-go](https://golang.testcontainers.org/).
-- `internal/messages` and `internal/mq` need no broker.
+- `internal/handler` gets a migrated Postgres database from gokit `pgstoretest`, which clones it through
+  [pgsandbox](https://github.com/yama6a/pgsandbox). With `PGSANDBOX_DSN` set, it uses that server, as in
+  claudetainer. Without it, pgsandbox starts a `pgsandbox-<major>` container, which stays up between runs.
+  Remove it with `docker rm -f pgsandbox-<major>`.
+- `internal/audit` and `internal/session` run an in-process Redis through
+  [miniredis](https://github.com/alicebob/miniredis).
+- `internal/config` and `internal/messages` need no server.
 
 ## Dependency updates
 
@@ -93,6 +107,6 @@ daily. Setup: [Renovate runbook](docs/runbooks/renovate.md).
 
 - Non-major bumps land in one combined PR, which GitHub merges once CI is green.
 - Each major gets its own PR. A Copilot backward-compatibility check turns on auto-merge when it rates the
-  major safe. The testcontainers modules share one major PR, because they must match the core module.
+  major safe.
 - Every merge to `main` cuts a release, pushes an image tag, and opens an auto-merging PR in offgrid and
   offgrid-private that bumps the three charts. So every automerged bump ships.

@@ -1,12 +1,7 @@
 package handler_test
 
 import (
-	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
-	"fmt"
-	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -14,10 +9,9 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/yama6a/pgsandbox"
+	"github.com/yama6a/gokit/v2/pgstoretest"
 	"go.uber.org/zap"
 
 	"github.com/yama6a/cluster-sampleapp/api"
@@ -33,49 +27,7 @@ const pgMajor = 19
 func newStore(t *testing.T) *store.Store {
 	t.Helper()
 
-	sandbox := pgsandbox.New(t, pgMajor, pgsandbox.Migrate(migrationsKey(t), migrate))
-
-	db, err := store.NewDB(t.Context(), sandbox.DSN, zap.NewNop())
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = db.Close() })
-
-	return store.New(db)
-}
-
-// migrate goes through store.Migrate rather than pgsandbox.Migrations, so the sql-migrate
-// bookkeeping table is part of every clone, as it is in production.
-func migrate(ctx context.Context, conn *pgx.Conn) error {
-	db, err := store.NewDB(ctx, conn.Config().ConnString(), zap.NewNop())
-	if err != nil {
-		return fmt.Errorf("open blueprint: %w", err)
-	}
-	defer func() { _ = db.Close() }()
-
-	if err := store.Migrate(db, zap.NewNop()); err != nil {
-		return fmt.Errorf("migrate blueprint: %w", err)
-	}
-	return nil
-}
-
-func migrationsKey(t *testing.T) string {
-	t.Helper()
-
-	h := sha256.New()
-	err := fs.WalkDir(data.FS, "migrations", func(path string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
-			return err
-		}
-		body, err := fs.ReadFile(data.FS, path)
-		if err != nil {
-			return fmt.Errorf("read %s: %w", path, err)
-		}
-		h.Write([]byte(path))
-		h.Write(body)
-		return nil
-	})
-	require.NoError(t, err)
-
-	return hex.EncodeToString(h.Sum(nil))[:16]
+	return store.New(pgstoretest.NewDB(t, pgMajor, data.FS))
 }
 
 func TestListUsers(t *testing.T) {

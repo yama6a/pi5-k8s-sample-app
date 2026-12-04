@@ -3,6 +3,7 @@
 .env.local
 .DS_Store
 /bin/
+/dist/
 /.build/canonical-golangci.yaml
 /.build/golangci.yaml
 cover.out

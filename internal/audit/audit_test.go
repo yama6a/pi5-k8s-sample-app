@@ -1,17 +1,14 @@
 package audit_test
 
 import (
-	"context"
 	"testing"
 	"time"
 
+	"github.com/alicebob/miniredis/v2"
 	"github.com/google/uuid"
 	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/testcontainers/testcontainers-go"
-	tcredis "github.com/testcontainers/testcontainers-go/modules/redis"
-	"github.com/testcontainers/testcontainers-go/wait"
 
 	"github.com/yama6a/cluster-sampleapp/internal/audit"
 	"github.com/yama6a/cluster-sampleapp/internal/messages"
@@ -21,24 +18,7 @@ import (
 func newStore(t *testing.T) (*audit.Store, *redis.Client) {
 	t.Helper()
 
-	ctx := context.Background()
-
-	container, err := tcredis.Run(ctx, "redis:7-alpine",
-		testcontainers.WithWaitStrategy(
-			wait.ForListeningPort("6379/tcp").WithStartupTimeout(60*time.Second),
-		),
-	)
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = container.Terminate(ctx) })
-
-	endpoint, err := container.ConnectionString(ctx)
-	require.NoError(t, err)
-
-	opts, err := redis.ParseURL(endpoint)
-	require.NoError(t, err)
-
-	rdb, err := audit.NewClient(ctx, opts)
-	require.NoError(t, err)
+	rdb := redis.NewClient(&redis.Options{Addr: miniredis.RunT(t).Addr()})
 	t.Cleanup(func() { _ = rdb.Close() })
 
 	return audit.New(rdb), rdb

@@ -2,9 +2,11 @@ GO_LINT_CONFIG     ?= .build/golangci.yaml
 CANONICAL_LINT_URL := https://raw.githubusercontent.com/yama6a/gha/v2/.golangci.yaml
 GOVULNCHECK_URL    := https://raw.githubusercontent.com/yama6a/gha/v2/scripts/govulncheck.sh
 IMAGE              ?= ghcr.io/yama6a/pi5-k8s-sample-app
+BINARIES           ?= manager signup auditor
+DIST_ARCHES        ?= amd64 arm64
 
 .PHONY: lint-config generate fmt fmt-check lint vet test cover vuln tidy tidy-check \
-	generate-check mod image ci build run run-signup run-auditor
+	generate-check mod dist image ci build run run-signup run-auditor
 
 lint-config:
 	mkdir -p .build
@@ -58,15 +60,23 @@ mod:
 	go get -u -t ./...
 	go mod tidy
 
-image:
+# CGO off: the distroless/static runtime has no libc. The flags equal go-ci's cross-compile, so the
+# release build reads go-ci's cache.
+dist:
+	for arch in $(DIST_ARCHES); do \
+		for bin in $(BINARIES); do \
+			CGO_ENABLED=0 GOOS=linux GOARCH=$$arch go build -trimpath -ldflags='-s -w' \
+				-o dist/linux-$$arch/$$bin ./cmd/$$bin || exit 1; \
+		done; \
+	done
+
+image: dist
 	docker buildx build -f .build/Dockerfile -t $(IMAGE) --load .
 
 ci: tidy-check generate-check fmt-check lint vet test vuln
 
 build:
-	go build -o bin/manager ./cmd/manager
-	go build -o bin/signup ./cmd/signup
-	go build -o bin/auditor ./cmd/auditor
+	for bin in $(BINARIES); do go build -o bin/$$bin ./cmd/$$bin || exit 1; done
 
 run:
 	go run ./cmd/manager

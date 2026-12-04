@@ -7,15 +7,4 @@
     "github>yama6a/gha:default.json5",
     "github>yama6a/gha:go.json5",
   ],
-
-  packageRules: [
-    {
-      description: "keep testcontainers majors together, because the modules must match the core module",
-      matchPackageNames: [
-        "github.com/testcontainers/testcontainers-go{,/**}",
-      ],
-      matchUpdateTypes: ["major"],
-      groupName: "testcontainers (major)",
-    },
-  ],
 }

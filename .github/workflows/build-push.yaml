@@ -18,9 +18,12 @@ permissions:
 
 jobs:
   build:
-    uses: yama6a/gha/.github/workflows/docker-build-release-multiarch.yaml@v2
+    uses: yama6a/gha/.github/workflows/docker-build-release.yaml@v2
     with:
       dockerfile: .build/Dockerfile # the Dockerfile isn't at the repo root
+      runner: ubuntu-26.04-arm # go-ci saves its caches on this runner arch
+      toolchain: go
+      build-command: make dist
 
   # The GitOps repos pin an exact tag. One PR per repo bumps all three charts that run this image.
   deploy-private:

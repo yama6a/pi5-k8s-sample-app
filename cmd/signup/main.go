@@ -5,14 +5,19 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"flag"
+	"fmt"
+	"os"
 	"os/signal"
 	"sync"
 	"syscall"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/yama6a/gokit/v2/zapx"
 	"go.uber.org/zap"
 
+	"github.com/yama6a/cluster-sampleapp/internal/config"
 	"github.com/yama6a/cluster-sampleapp/internal/messages"
 	"github.com/yama6a/cluster-sampleapp/internal/mq"
 )
@@ -20,53 +25,47 @@ import (
 const publishInterval = 10 * time.Second
 
 func main() {
-	logger, err := zap.NewProduction()
-	if err != nil {
-		panic(err)
+	var cfg config.Common
+	fs := flag.NewFlagSet("signup", flag.ContinueOnError)
+	cfg.AddFlags(fs)
+	if err := config.Parse(fs, os.Args[1:], os.LookupEnv, &cfg); err != nil {
+		fmt.Fprintln(os.Stderr, "signup:", err)
+		os.Exit(1)
 	}
+	logger := zapx.New(zapx.Options{Level: cfg.LogLevel})
 	defer func() { _ = logger.Sync() }()
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	env := &mq.Env{}
-	uri := mq.URIFromEnv(env)
-	workload := env.Require("WORKLOAD_NAME")
-	if err := env.Err(); err != nil {
-		logger.Fatal("messaging config", zap.Error(err))
-	}
+	workload := cfg.Workload
+	uri := cfg.RabbitMQ.URI()
 
 	publisher := mq.NewPublisher(logger, uri)
 	defer publisher.Close()
 
-	var wg sync.WaitGroup
-	wg.Add(3)
+	logger.Info("signup started", zap.String("workload", workload))
 
-	go func() {
-		defer wg.Done()
-		signupLoop(ctx, logger, publisher)
-	}()
+	var wg sync.WaitGroup
+	wg.Go(func() { signupLoop(ctx, logger, publisher) })
 
 	// The queue binds only users.created, so users.deleted never arrives here.
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		queue := messages.SubscriptionQueue(workload, messages.ExchangeUserEvents)
 		mq.Consume(ctx, logger, uri, queue, workload, func(_ context.Context, routingKey string, body []byte) error {
 			logger.Info("user event received", zap.String("routingKey", routingKey), zap.ByteString("message", body))
 			return nil
 		})
-	}()
+	})
 
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		queue := messages.SubscriptionQueue(workload, messages.ExchangeUserAuditLogger)
 		mq.Consume(ctx, logger, uri, queue, workload, func(_ context.Context, _ string, body []byte) error {
 			logger.Info("audit message received", zap.ByteString("message", body))
 			return nil
 		})
-	}()
+	})
 
-	logger.Info("signup started", zap.String("workload", workload))
 	<-ctx.Done()
 	logger.Info("shutting down")
 	wg.Wait()

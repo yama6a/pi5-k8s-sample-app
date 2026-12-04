@@ -1,22 +1,10 @@
-# Builds on the native arch and cross-compiles to TARGETARCH, so buildx needs no QEMU emulation.
-FROM --platform=$BUILDPLATFORM golang:1.27-alpine@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280 AS build
-ARG TARGETOS TARGETARCH
-
-WORKDIR /app
-COPY . .
-
-# One build cache per arch: the amd64 and arm64 builds run at once and would thrash a shared one.
-RUN --mount=type=cache,target=/root/.cache/go-build,id=go-build-$TARGETARCH \
-    --mount=type=cache,target=/go/pkg/mod,id=go-mod \
-    CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -ldflags='-s -w' -o manager ./cmd/manager && \
-    CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -ldflags='-s -w' -o signup  ./cmd/signup && \
-    CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -ldflags='-s -w' -o auditor ./cmd/auditor
-
+# `make dist` compiles the three binaries on the runner first. This stage only copies them, so buildx
+# needs no QEMU emulation.
 FROM gcr.io/distroless/static:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
-WORKDIR /
-COPY --from=build /app/manager /manager
-COPY --from=build /app/signup  /signup
-COPY --from=build /app/auditor /auditor
+
+ARG TARGETARCH
+COPY dist/linux-${TARGETARCH}/manager dist/linux-${TARGETARCH}/signup dist/linux-${TARGETARCH}/auditor /
+
 USER 65532:65532
 EXPOSE 8080
 # The signup and auditor workloads override this with their own command.
