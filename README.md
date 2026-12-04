@@ -79,6 +79,7 @@ A consumer derives its queue name as `<WORKLOAD_NAME>.<exchange>`, the name the 
 make ci          # everything CI runs: tidy, generate, fmt, lint, vet, test, vuln
 make generate    # regenerate the server from the spec
 make build       # build bin/manager, bin/signup and bin/auditor
+make dist        # cross-compile the three binaries into dist/linux-<arch>/, the files the image copies
 make test        # run the tests
 make run         # run the manager locally
 make run-signup  # run the signup service locally

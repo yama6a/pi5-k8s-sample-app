@@ -1,9 +1,3 @@
-/.git
-/.github
-/.build
-/bin
-/cluster-sampleapp
-*.dock
-.env.local
-.DS_Store
-*.md
+# The image only copies the binaries that `make dist` builds.
+*
+!/dist/
