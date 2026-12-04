@@ -4,7 +4,6 @@ package session
 import (
 	"context"
 	"fmt"
-	"os"
 	"time"
 
 	"github.com/redis/go-redis/v9"
@@ -17,31 +16,6 @@ const (
 	// instead of evicting keys.
 	endedTTL = 24 * time.Hour
 )
-
-// OptionsFromEnv reads REDIS_SESSIONS_ADDR and REDIS_SESSIONS_PASSWORD, defaulting to the in-cluster sessions Service.
-func OptionsFromEnv() *redis.Options {
-	return &redis.Options{
-		Addr:     getenv("REDIS_SESSIONS_ADDR", "sample-user-manager-redis-sessions.sample-user-manager.svc.cluster.local:6379"),
-		Password: os.Getenv("REDIS_SESSIONS_PASSWORD"), // empty in-cluster: a CiliumNetworkPolicy gates the instance
-	}
-}
-
-func getenv(key, fallback string) string {
-	if v := os.Getenv(key); v != "" {
-		return v
-	}
-	return fallback
-}
-
-// NewClient opens a Redis client and verifies connectivity with a PING.
-func NewClient(ctx context.Context, opts *redis.Options) (*redis.Client, error) {
-	rdb := redis.NewClient(opts)
-	if err := rdb.Ping(ctx).Err(); err != nil {
-		_ = rdb.Close()
-		return nil, fmt.Errorf("ping redis: %w", err)
-	}
-	return rdb, nil
-}
 
 // Store persists user sessions in Redis, one hash per user UUID.
 type Store struct {
@@ -94,12 +68,4 @@ func (s *Store) ActiveCount(ctx context.Context) (int64, error) {
 		return 0, fmt.Errorf("count active sessions: %w", err)
 	}
 	return n, nil
-}
-
-// Close releases the underlying client.
-func (s *Store) Close() error {
-	if err := s.rdb.Close(); err != nil {
-		return fmt.Errorf("close redis: %w", err)
-	}
-	return nil
 }

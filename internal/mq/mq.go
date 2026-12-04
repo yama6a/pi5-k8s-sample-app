@@ -5,10 +5,6 @@ package mq
 import (
 	"context"
 	"fmt"
-	"net"
-	"net/url"
-	"os"
-	"strings"
 	"sync"
 	"time"
 
@@ -18,37 +14,6 @@ import (
 
 // reconnectDelay is short, so a pod that starts before its queue or credentials exist recovers quickly.
 const reconnectDelay = 5 * time.Second
-
-// Env collects required environment variables, so startup fails once and names every missing one.
-type Env struct{ missing []string }
-
-// Require returns the value of key, recording it as missing when unset or empty.
-func (e *Env) Require(key string) string {
-	v := os.Getenv(key)
-	if v == "" {
-		e.missing = append(e.missing, key)
-	}
-	return v
-}
-
-// Err names every required variable that was unset or empty.
-func (e *Env) Err() error {
-	if len(e.missing) > 0 {
-		return fmt.Errorf("missing required environment variables: %s", strings.Join(e.missing, ", "))
-	}
-	return nil
-}
-
-// URIFromEnv builds the AMQP URI from the RABBITMQ_* variables. Check e.Err before using it.
-func URIFromEnv(e *Env) string {
-	uri := url.URL{
-		Scheme: "amqp",
-		User:   url.UserPassword(e.Require("RABBITMQ_USERNAME"), e.Require("RABBITMQ_PASSWORD")), // escapes URL-special characters
-		Host:   net.JoinHostPort(e.Require("RABBITMQ_HOST"), e.Require("RABBITMQ_PORT")),
-		Path:   "/" + e.Require("RABBITMQ_VHOST"),
-	}
-	return uri.String()
-}
 
 // Publisher holds one connection and re-dials after a failure.
 type Publisher struct {

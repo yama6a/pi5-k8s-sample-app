@@ -1,0 +1,6 @@
+version: "2"
+linters:
+  settings:
+    wrapcheck:
+      ignore-package-globs:
+        - github.com/yama6a/** # the module's own packages and gokit name the operation in their errors

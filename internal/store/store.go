@@ -4,63 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"net"
-	"net/url"
-	"os"
 	"time"
-
-	migrate "github.com/rubenv/sql-migrate"
-	"github.com/yama6a/gokit/pgretry"
-	"go.uber.org/zap"
-
-	"github.com/yama6a/cluster-sampleapp/data"
 )
-
-// DSNFromEnv builds the Postgres URL from the PG_* variables, defaulting to the in-cluster CNPG Service.
-func DSNFromEnv() string {
-	dsn := url.URL{
-		Scheme: "postgresql",
-		User:   url.UserPassword(getenv("PG_USER", "app"), os.Getenv("PG_PASSWORD")), // escapes URL-special characters
-		Host: net.JoinHostPort(
-			getenv("PG_HOST", "sample-workload-cluster-rw.sample-workload.svc.cluster.local"),
-			getenv("PG_PORT", "5432"),
-		),
-		Path: "/" + getenv("PG_DATABASE", "app"),
-	}
-	return dsn.String()
-}
-
-func getenv(key, fallback string) string {
-	if v := os.Getenv(key); v != "" {
-		return v
-	}
-	return fallback
-}
-
-func NewDB(ctx context.Context, dsn string, logger *zap.Logger) (*sql.DB, error) {
-	db, err := pgretry.Open(dsn, logger)
-	if err != nil {
-		return nil, fmt.Errorf("open postgres: %w", err)
-	}
-	if err := db.PingContext(ctx); err != nil {
-		_ = db.Close()
-		return nil, fmt.Errorf("ping postgres: %w", err)
-	}
-	return db, nil
-}
-
-func Migrate(db *sql.DB, logger *zap.Logger) error {
-	src := migrate.EmbedFileSystemMigrationSource{
-		FileSystem: data.FS,
-		Root:       "migrations",
-	}
-	n, err := migrate.Exec(db, "postgres", src, migrate.Up)
-	if err != nil {
-		return fmt.Errorf("run migrations: %w", err)
-	}
-	logger.Info("migrations applied", zap.Int("count", n))
-	return nil
-}
 
 type Store struct {
 	db *sql.DB

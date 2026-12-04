@@ -13,11 +13,17 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"github.com/redis/go-redis/v9"
-	"github.com/yama6a/gokit/httpserver"
+	"github.com/yama6a/gokit/v2/httpserver"
+	"github.com/yama6a/gokit/v2/pgstore"
+	"github.com/yama6a/gokit/v2/promreg"
+	"github.com/yama6a/gokit/v2/zapx"
 	"go.uber.org/zap"
+	"golang.org/x/sync/errgroup"
 
 	"github.com/yama6a/cluster-sampleapp/api"
+	"github.com/yama6a/cluster-sampleapp/data"
 	"github.com/yama6a/cluster-sampleapp/internal/audit"
 	"github.com/yama6a/cluster-sampleapp/internal/handler"
 	"github.com/yama6a/cluster-sampleapp/internal/messages"
@@ -26,91 +32,103 @@ import (
 	"github.com/yama6a/cluster-sampleapp/internal/store"
 )
 
-// maxUsers is small, so the eviction path runs soon after start.
-const maxUsers = 10
+const (
+	// maxUsers is small, so the eviction path runs soon after start.
+	maxUsers = 10
+	// dbPoolSize is at least 2, because pgstore.Migrate holds its advisory lock on one connection
+	// while it migrates on another.
+	dbPoolSize = 4
+	// migrateLockKey is an arbitrary pg_advisory_lock key that every manager replica shares.
+	migrateLockKey int64 = 3_033_533_152_586_779_334
+)
 
 func main() {
-	logger, err := zap.NewProduction()
+	cfg, err := parseConfig(os.Args[1:])
 	if err != nil {
-		panic(err)
+		fmt.Fprintln(os.Stderr, "manager:", err)
+		os.Exit(1)
 	}
+	logger := zapx.New(zapx.Options{Level: cfg.LogLevel})
 	defer func() { _ = logger.Sync() }()
 
-	if err := run(logger); err != nil {
+	if err := run(cfg, logger); err != nil {
 		logger.Fatal("startup failed", zap.Error(err))
 	}
 }
 
-func run(logger *zap.Logger) error {
+func run(cfg managerConfig, logger *zap.Logger) error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	connectCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-
-	db, err := store.NewDB(connectCtx, store.DSNFromEnv(), logger)
+	db, err := pgstore.Open(ctx, cfg.dsn(), dbPoolSize, logger)
 	if err != nil {
-		return fmt.Errorf("connect database: %w", err)
+		return err
 	}
 	defer func() { _ = db.Close() }()
 
-	if err := store.Migrate(db, logger); err != nil {
+	if err := pgstore.Migrate(ctx, db, data.FS, migrateLockKey, logger); err != nil {
 		return fmt.Errorf("migrate database: %w", err)
 	}
 	st := store.New(db)
 
-	rdb, err := audit.NewClient(connectCtx, audit.OptionsFromEnv())
+	rdb, err := openRedis(ctx, cfg.RedisAddr, cfg.RedisPassword)
 	if err != nil {
-		return fmt.Errorf("connect redis: %w", err)
+		return fmt.Errorf("connect audit redis: %w", err)
 	}
 	defer func() { _ = rdb.Close() }()
 	auditStore := audit.New(rdb)
 
-	sdb, err := session.NewClient(connectCtx, session.OptionsFromEnv())
+	sdb, err := openRedis(ctx, cfg.RedisSessionsAddr, cfg.RedisSessionsPassword)
 	if err != nil {
 		return fmt.Errorf("connect sessions redis: %w", err)
 	}
 	defer func() { _ = sdb.Close() }()
 	sessionStore := session.New(sdb)
 
-	env := &mq.Env{}
-	uri := mq.URIFromEnv(env)
-	workload := env.Require("WORKLOAD_NAME")
-	if err := env.Err(); err != nil {
-		return fmt.Errorf("messaging config: %w", err)
-	}
-
+	uri := cfg.RabbitMQ.URI()
 	publisher := mq.NewPublisher(logger, uri)
 	defer publisher.Close()
-
-	// Consume reconnects on its own, so a broker outage never stops the HTTP server.
-	go mq.Consume(ctx, logger, uri, messages.ExchangeCreateUserCommand, workload,
-		func(ctx context.Context, _ string, body []byte) error {
-			return handleCreateUser(ctx, logger, st, auditStore, sessionStore, publisher, workload, body)
-		})
 
 	router := chi.NewRouter()
 	router.Use(httpserver.Middleware(logger)...)
 	api.HandlerFromMux(handler.NewServer(st, auditStore, logger), router)
 
-	port := os.Getenv("PORT")
-	if port == "" {
-		port = "8080"
-	}
-
 	srv := httpserver.New(httpserver.Options{
-		Addr:         ":" + port,
-		Ready:        readyCheck(db, rdb, sdb),
-		API:          router,
-		DrainTimeout: 10 * time.Second,
-		Logger:       logger,
+		Addr:    ":" + cfg.Port,
+		Ready:   readyCheck(db, rdb, sdb),
+		Metrics: promhttp.HandlerFor(promreg.New(), promhttp.HandlerOpts{}),
+		API:     router,
+		Logger:  logger,
 	})
 
-	logger.Info("starting server", zap.String("port", port))
-	if err := srv.Run(ctx); err != nil {
+	logger.Info("starting server", zap.String("port", cfg.Port))
+
+	// Consume reconnects on its own, so a broker outage never stops the HTTP server.
+	g, gctx := errgroup.WithContext(ctx)
+	g.Go(func() error {
+		mq.Consume(gctx, logger, uri, messages.ExchangeCreateUserCommand, cfg.Workload,
+			func(ctx context.Context, _ string, body []byte) error {
+				return handleCreateUser(ctx, logger, st, auditStore, sessionStore, publisher, cfg.Workload, body)
+			})
+		return nil
+	})
+	g.Go(func() error { return srv.Run(gctx) })
+	if err := g.Wait(); err != nil {
 		return fmt.Errorf("serve: %w", err)
 	}
 	return nil
+}
+
+func openRedis(ctx context.Context, addr, password string) (*redis.Client, error) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+
+	rdb := redis.NewClient(&redis.Options{Addr: addr, Password: password})
+	if err := rdb.Ping(ctx).Err(); err != nil {
+		_ = rdb.Close()
+		return nil, fmt.Errorf("ping %s: %w", addr, err)
+	}
+	return rdb, nil
 }
 
 func readyCheck(db *sql.DB, rdb, sdb *redis.Client) func(context.Context) error {

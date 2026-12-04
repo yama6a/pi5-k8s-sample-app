@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"os"
 	"strings"
 	"time"
 
@@ -18,31 +17,6 @@ const (
 	keyPrefix = "audit:"
 	ttl       = time.Hour // counts from the user's latest event
 )
-
-// OptionsFromEnv reads REDIS_ADDR and REDIS_PASSWORD, defaulting to the in-cluster cache Service.
-func OptionsFromEnv() *redis.Options {
-	return &redis.Options{
-		Addr:     getenv("REDIS_ADDR", "sample-user-manager-cache.sample-user-manager.svc.cluster.local:6379"),
-		Password: os.Getenv("REDIS_PASSWORD"), // empty in-cluster: a CiliumNetworkPolicy gates the instance
-	}
-}
-
-func getenv(key, fallback string) string {
-	if v := os.Getenv(key); v != "" {
-		return v
-	}
-	return fallback
-}
-
-// NewClient opens a Redis client and verifies connectivity with a PING.
-func NewClient(ctx context.Context, opts *redis.Options) (*redis.Client, error) {
-	rdb := redis.NewClient(opts)
-	if err := rdb.Ping(ctx).Err(); err != nil {
-		_ = rdb.Close()
-		return nil, fmt.Errorf("ping redis: %w", err)
-	}
-	return rdb, nil
-}
 
 // Store persists audit events in Redis, one list per user UUID.
 type Store struct {
@@ -101,12 +75,4 @@ func (s *Store) ListAll(ctx context.Context) (map[string][]messages.AuditLog, er
 		cursor = next
 	}
 	return out, nil
-}
-
-// Close releases the underlying client.
-func (s *Store) Close() error {
-	if err := s.rdb.Close(); err != nil {
-		return fmt.Errorf("close redis: %w", err)
-	}
-	return nil
 }
