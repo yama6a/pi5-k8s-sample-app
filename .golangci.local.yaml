@@ -4,4 +4,3 @@ linters:
     wrapcheck:
       ignore-package-globs:
         - github.com/yama6a/cluster-sampleapp/** # the module's own packages name the setting or operation in their errors
-        - github.com/yama6a/gokit/** # gokit names the operation in its errors
