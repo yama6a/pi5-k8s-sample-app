@@ -6,3 +6,4 @@
 /.build/canonical-golangci.yaml
 /.build/golangci.yaml
 cover.out
+/.build/govulncheck.sh
