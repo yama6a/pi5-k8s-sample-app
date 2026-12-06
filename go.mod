@@ -12,7 +12,7 @@ require (
 	github.com/rabbitmq/amqp091-go v1.17.0
 	github.com/redis/go-redis/v9 v9.24.1
 	github.com/stretchr/testify v1.12.1
-	github.com/yama6a/gokit/v2 v2.10.1
+	github.com/yama6a/gokit/v2 v2.10.2
 	go.uber.org/zap v1.28.0
 	golang.org/x/sync v0.25.0
 )
