@@ -4,7 +4,6 @@ package main
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -95,7 +94,6 @@ func run(cfg managerConfig, logger *zap.Logger) error {
 
 	srv := httpserver.New(httpserver.Options{
 		Addr:    ":" + cfg.Port,
-		Ready:   readyCheck(db, rdb, sdb),
 		Metrics: promhttp.HandlerFor(promreg.New(), promhttp.HandlerOpts{}),
 		API:     router,
 		Logger:  logger,
@@ -129,21 +127,6 @@ func openRedis(ctx context.Context, addr, password string) (*redis.Client, error
 		return nil, fmt.Errorf("ping %s: %w", addr, err)
 	}
 	return rdb, nil
-}
-
-func readyCheck(db *sql.DB, rdb, sdb *redis.Client) func(context.Context) error {
-	return func(ctx context.Context) error {
-		if err := db.PingContext(ctx); err != nil {
-			return fmt.Errorf("ping database: %w", err)
-		}
-		if err := rdb.Ping(ctx).Err(); err != nil {
-			return fmt.Errorf("ping audit redis: %w", err)
-		}
-		if err := sdb.Ping(ctx).Err(); err != nil {
-			return fmt.Errorf("ping sessions redis: %w", err)
-		}
-		return nil
-	}
 }
 
 // handleCreateUser returns an error only for mq to log. With autoAck, a failed command is not redelivered.
