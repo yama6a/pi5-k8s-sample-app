@@ -1,6 +1,6 @@
 module github.com/yama6a/cluster-sampleapp
 
-go 1.27.4
+go 1.27.5
 
 tool github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen
 
@@ -12,7 +12,7 @@ require (
 	github.com/rabbitmq/amqp091-go v1.17.0
 	github.com/redis/go-redis/v9 v9.24.1
 	github.com/stretchr/testify v1.12.1
-	github.com/yama6a/gokit/v2 v2.10.2
+	github.com/yama6a/gokit/v2 v2.10.3
 	go.uber.org/zap v1.28.0
 	golang.org/x/sync v0.25.0
 )
@@ -20,7 +20,7 @@ require (
 require (
 	github.com/beorn7/perks v1.0.1 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
-	github.com/getkin/kin-openapi v0.153.0 // indirect
+	github.com/getkin/kin-openapi v0.154.0 // indirect
 	github.com/go-chi/cors v1.2.2 // indirect
 	github.com/go-gorp/gorp/v3 v3.1.0 // indirect
 	github.com/go-openapi/jsonpointer v1.0.4 // indirect
