@@ -38,7 +38,8 @@ instances and all three RabbitMQ exchange types. offgrid runs one image as three
   The sessions instance is persistent, so sessions survive a restart.
 - **No Redis password.** A CiliumNetworkPolicy in offgrid limits each instance to the manager.
 - **Probes and metrics.** The manager serves `/healthz`, `/readyz` and `/metrics` on its HTTP port through
-  gokit `httpserver`. `/metrics` holds the Go, process and build-info collectors.
+  gokit `httpserver`. `/readyz` answers 200 once the server runs and checks no shared
+  dependency, because all replicas share Postgres and Redis, so one outage would fail every probe and empty the Service. `/metrics` holds the Go, process and build-info collectors.
 - **Logs.** JSON on stdout through gokit `zapx`, which redacts secret fields.
 
 ## Configuration
